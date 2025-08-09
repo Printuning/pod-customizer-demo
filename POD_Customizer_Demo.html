@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POD Customizer — Static Demo</title>
+  <style>
+    :root { --bg:#f8fafc; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial; background: var(--bg); color: var(--ink); }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+    .toolbar { display:flex; flex-wrap: wrap; gap:8px; align-items:center; margin: 12px 0 16px; }
+    .btn, select, label.file { border:1px solid var(--line); background:white; padding:8px 12px; border-radius:12px; cursor:pointer; }
+    .btn:active { transform: translateY(1px); }
+    .hint { color: var(--muted); font-size: 12px; }
+    .card { background:white; border:1px solid var(--line); border-radius:16px; padding:12px; }
+    #stageHost { width:100%; }
+    .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    input[type=file] { display:none; }
+  </style>
+  <!-- Konva from CDN -->
+  <script src="https://unpkg.com/konva@9/konva.min.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <h1 style="margin:6px 0 0">POD Customizer — Static Demo</h1>
+    <p class="hint">Add text or upload an image, drag/resize, then download a 300 DPI PNG (correct pixel size).</p>
+
+    <div class="toolbar">
+      <select id="templateSelect" title="Choose a template">
+        <option value="mug">Mug 11oz — 21×9.5 cm @300 DPI (2480×1122)</option>
+        <option value="dtf">DTF Apparel — 6000×6000 px @300 DPI</option>
+      </select>
+      <button class="btn" id="addTextBtn">Add text</button>
+      <label class="file">Upload image <input id="upload" type="file" accept="image/*"></label>
+      <button class="btn" id="resetBtn">Reset</button>
+      <button class="btn" id="downloadBtn">Download 300 DPI PNG</button>
+    </div>
+
+    <div id="stageCard" class="card">
+      <div id="stageHost"></div>
+    </div>
+
+    <p class="hint" style="margin-top:10px">
+      Tip: This demo scales the export so printers get the exact pixel dimensions. PNG “DPI metadata” isn’t required—size in pixels is what matters.
+    </p>
+  </div>
+
+  <script>
+    // Templates
+    const TEMPLATES = {
+      mug: { id:'mug',  w:2480, h:1122, safe:true },
+      dtf: { id:'dtf',  w:6000, h:6000, safe:false },
+    };
+
+    let current = TEMPLATES.mug;
+
+    const host = document.getElementById('stageHost');
+    const stage = new Konva.Stage({ container: 'stageHost', width: 900, height: Math.round(900 * (current.h/current.w)) });
+    const layer = new Konva.Layer();
+    stage.add(layer);
+
+    // Background rect
+    const bg = new Konva.Rect({ x:0, y:0, width: stage.width(), height: stage.height(), fill: '#f7f7f7' });
+    layer.add(bg);
+
+    // Safe area (visual only)
+    const safe = new Konva.Rect({ x:8, y:8, width: stage.width()-16, height: stage.height()-16, stroke: '#9ca3af', dash: [6,4], visible: current.safe });
+    layer.add(safe);
+
+    const tr = new Konva.Transformer({ rotateEnabled:false, keepRatio:true });
+    layer.add(tr);
+
+    // Responsive resize
+    function fit() {
+      const max = Math.min(host.clientWidth || 900, 1000);
+      const aspect = current.w / current.h;
+      const w = max;
+      const h = Math.round(w / aspect);
+      stage.width(w); stage.height(h);
+      bg.width(w); bg.height(h);
+      safe.x(8); safe.y(8); safe.width(w-16); safe.height(h-16); safe.visible(current.safe);
+      layer.draw();
+    }
+    window.addEventListener('resize', fit);
+    fit();
+
+    // Selection logic
+    function select(node) { tr.nodes(node ? [node] : []); layer.draw(); }
+    stage.on('mousedown touchstart', (e) => { if (e.target === stage) select(null); });
+
+    // Buttons
+    document.getElementById('addTextBtn').onclick = () => {
+      const t = new Konva.Text({ x: 40, y: 40, text: 'Your text', fontSize: 32, fontFamily: 'Arial', fill: '#111', draggable: true });
+      layer.add(t);
+      t.on('dblclick', () => {
+        const v = prompt('Edit text', t.text()) || t.text();
+        t.text(v); layer.draw();
+      });
+      t.on('click tap', () => select(t));
+      t.on('dragstart', () => select(t));
+      t.on('transformend', () => layer.draw());
+      select(t); layer.draw();
+    };
+
+    document.getElementById('upload').onchange = (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = stage.width() * 0.7;
+          const scale = Math.min(1, maxW / img.width);
+          const kimg = new Konva.Image({ image: img, x: 80, y: 80, width: img.width * scale, height: img.height * scale, draggable: true });
+          layer.add(kimg);
+          kimg.on('click tap', () => select(kimg));
+          kimg.on('dragstart', () => select(kimg));
+          select(kimg); layer.draw();
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+      ev.target.value = '';
+    };
+
+    document.getElementById('resetBtn').onclick = () => {
+      // remove all except bg, safe, tr
+      layer.getChildren().toArray().forEach((node) => {
+        if (node !== bg && node !== safe && node !== tr) node.destroy();
+      });
+      select(null); layer.draw();
+    };
+
+    document.getElementById('downloadBtn').onclick = () => {
+      const pixelRatio = current.w / stage.width(); // scale up to real pixels
+      const dataUrl = stage.toDataURL({ pixelRatio, mimeType: 'image/png' });
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = current.id + '-export-300dpi.png';
+      a.click();
+    };
+
+    document.getElementById('templateSelect').onchange = (e) => {
+      current = TEMPLATES[e.target.value];
+      fit();
+    };
+  </script>
+</body>
+</html>
